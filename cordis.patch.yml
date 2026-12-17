@@ -1,0 +1,7 @@
+# dsh-whale-welcome-splash — DSH bundle patch
+#
+# 将插件的 Host 半侧挂载到当前 profile（desktop / web 通用）。
+# 客户端半侧（设置页可视化配置面板 + 启动自举兜底）由 package.json 中的 dsh.client 自动装配。
+- insert:
+    - id: dsh-whale-welcome-splash
+      name: dsh-whale-welcome-splash
