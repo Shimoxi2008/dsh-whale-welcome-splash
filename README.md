@@ -59,7 +59,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Profile web
 
 ```bash
 npm pack
-dsh plugin --profile desktop add ./dsh-whale-welcome-splash-1.0.0.tgz
+dsh plugin --profile desktop add ./dsh-whale-welcome-splash-1.1.0.tgz
 ```
 
 重新打开 DeepSeek Harness 后，在左侧打开 **设置 →「蓝鲸启动动画」** 即可自由定制。
@@ -69,6 +69,37 @@ dsh plugin --profile desktop add ./dsh-whale-welcome-splash-1.0.0.tgz
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```
+
+---
+
+## 🔄 版本兼容性（DSH 0.2.0 ~ 0.3.x 及未来版本）
+
+本插件从 **v1.1.0** 起针对最新 DeepSeek Harness 架构（包括 `0.3.0-rc.4`）与历史版本做了双向兼容适配：
+
+1. **明确版本门槛（`engines.dsh: ">=0.2.0-rc.1"`）**
+   - 在 `package.json` 中同时声明 `engines.dsh: ">=0.2.0-rc.1"`、`manifestVersion: 1`、可选 `peerDependencies`（同时兼容 React 18 与 React 19），以及官方图标 `./icon.svg` 与多语言展示元数据 `./locale/*.json`。
+   - 不设窄上限封锁未来小版本，可平滑适配 `0.2.x`、`0.3.x` 及后续新版 DSH；旧版 `0.1.x` DSH 会在安装/插件市场发现阶段被自动拦截，避免装入后无法激活。
+2. **Host 侧无阻塞与双代协议适配（`lib/index.js`）**
+   - 采用 `inject = []` + 动态 `ctx.inject(['webServer'], ...)`，无 WebServer 时优雅降级为纯客户端模式，**绝不卡死在 `PENDING` 导致 DSH 触发启动失败（`StartupError`）**。
+   - **双代首屏注入**：优先使用现代 DSH（Desktop `0.3.x` / Web `>=0.2.1-rc.2`）标准的非阻塞 `webserver/index-inject`（不推送阻塞启动的 `script-src`，异常时自动放行主界面）；同时保留旧版 `tapIndex` 回退，并用纯索引切片取代 `String.prototype.replace`，**彻底修复欢迎文字含 `$'` / `` $` `` / `$&` / `$$` 时触发脚本 `SyntaxError` 的问题**。
+   - **双代路由鉴权**：静态资源 `/dsh-whale-splash/splash.{css,js}` 声明 `auth: 'anonymous'`，配置读写接口 `/dsh-whale-splash/config` 声明 `auth: 'required'`，同时保留 `<0.2.2-rc.2` 的 `connection.requestRejection` 信任栅栏兼容分支。
+3. **Client 侧零副作用与桌面端窗口适配（`lib/client.js` / `splash.css`）**
+   - 设置面板样式在 `apply(ctx)` 生命周期中挂载并随 `ctx.effect` 完整销毁，热更新/禁用不残留 DOM；适配 macOS `data-window-drag-exclude` 拖动区与 Windows 标题栏避让（`env(titlebar-area-height)`）。
+
+---
+
+## 🛠️ 故障排查与设置恢复
+
+### 如果你在旧版或异常环境点过「禁用第三方插件、备份 profile patch 并重启」怎么办？
+
+当 DSH 桌面端遇到任意启动错误时，恢复弹窗里的 **「禁用第三方插件、备份 profile patch 并重启」** 会执行 `@deepseek-ai/dsh-app-boot` 的安全恢复逻辑：
+
+- 它**不会删除你的设置**，而是把原有配置文件 `$DSH_HOME/profiles/desktop/cordis.patch.yml` 自动备份为同目录下的 **`cordis.patch.yml.bak-<时间戳>`**，并在 `package.json` 的 `dsh.profile.bundles` 中只保留内置包。
+- **恢复原有设置的步骤**：
+  1. **完全退出 DeepSeek Harness Desktop**。
+  2. 打开目录 `%USERPROFILE%\.dsh\profiles\desktop\`（或自定义 `DSH_HOME\profiles\desktop\`）。
+  3. 找到最新生成的 `cordis.patch.yml.bak-<时间戳>` 文件，复制一份重命名覆盖回 **`cordis.patch.yml`**（如备份文件里有导致冲突的旧插件行可先删除对应条目）。
+  4. 将 `dsh-whale-welcome-splash` 更新至 **v1.1.0+** 后重新启动 DeepSeek Harness Desktop 即可找回全部设置。
 
 ---
 
@@ -88,11 +119,15 @@ npm test
 
 ```text
 dsh-whale-welcome-splash/
-├── package.json            # DSH bundle & client 清单声明
+├── package.json            # DSH bundle & client 清单声明（engines.dsh / optional peers）
 ├── cordis.patch.yml        # Cordis profile 挂载补丁
+├── icon.svg                # DSH 插件管理页官方蓝鲸图标
+├── locale/
+│   ├── en.json             # 英文展示元数据
+│   └── zh.json             # 中文展示元数据
 ├── lib/
 │   ├── config-schema.js    # 共享配置默认值与边界校验
-│   ├── index.js            # Host 半侧（tapIndex 首屏注入 + HTTP 路由 + 持久化）
+│   ├── index.js            # Host 半侧（webserver/index-inject + `$`-safe tapIndex + 鉴权路由 + 原子持久化）
 │   ├── client.js           # Client 半侧（设置页可视化面板 + 自举兜底）
 │   ├── splash.js           # DeepSeek 蓝鲸自适应动画引擎
 │   └── splash.css          # 宿主容器自适应样式（禁止强制全屏）

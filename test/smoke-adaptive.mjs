@@ -23,6 +23,13 @@ for (const file of ['lib/index.js', 'lib/client.js', 'lib/splash.js', 'lib/splas
   }
 }
 
+const cssSrc = fs.readFileSync(path.join(ROOT, 'lib/splash.css'), 'utf8')
+assert.equal(cssSrc.includes('env(titlebar-area-height'), true, 'splash.css must respect Windows titlebar-area-height')
+assert.equal(cssSrc.includes('-webkit-app-region: no-drag'), true, 'splash.css must mark no-drag')
+
+const splashFileSrc = fs.readFileSync(path.join(ROOT, 'lib/splash.js'), 'utf8')
+assert.equal(splashFileSrc.includes('data-window-drag-exclude'), true, 'splash.js must set data-window-drag-exclude')
+
 // 2. Load real lib/splash.js into isolated sandbox to verify adaptive math across host sizes
 const splashSrc = fs.readFileSync(path.join(ROOT, 'lib/splash.js'), 'utf8')
 const sandbox = {

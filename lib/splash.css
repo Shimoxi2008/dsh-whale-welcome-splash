@@ -29,6 +29,7 @@ html.dws-lock body {
   height: 100%;
   z-index: 2147483000;
   opacity: 1;
+  -webkit-app-region: no-drag;
   transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -55,8 +56,10 @@ html.dws-lock body {
 .dws-skip-btn {
   position: absolute;
   top: clamp(10px, 2.5%, 22px);
+  top: calc(env(titlebar-area-height, 0px) + clamp(10px, 2.5%, 22px));
   right: clamp(12px, 2.5%, 24px);
   z-index: 5;
+  -webkit-app-region: no-drag;
   appearance: none;
   border: 1px solid rgba(168, 196, 255, 0.22);
   background: rgba(16, 18, 28, 0.56);

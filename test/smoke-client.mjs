@@ -10,23 +10,60 @@ const clientSrc = fs.readFileSync(path.join(ROOT, 'lib/client.js'), 'utf8')
 
 let registeredId = null
 let exportedModule = null
-const appendedStyles = []
+const styleTags = []
+
+const stateSlots = []
+let stateCursor = 0
+const pendingEffects = []
 
 const fakeReact = {
   createElement(type, props, ...children) {
     return { type, props: props || {}, children }
   },
   useState(init) {
-    return [typeof init === 'function' ? init() : init, () => {}]
+    const idx = stateCursor++
+    if (!(idx in stateSlots)) {
+      stateSlots[idx] = typeof init === 'function' ? init() : init
+    }
+    return [
+      stateSlots[idx],
+      (val) => {
+        stateSlots[idx] = typeof val === 'function' ? val(stateSlots[idx]) : val
+      }
+    ]
   },
-  useEffect() {},
-  useRef(init) { return { current: init } }
+  useEffect(fn) {
+    pendingEffects.push(fn)
+  },
+  useRef(init) {
+    return { current: init }
+  }
+}
+
+let fetchImpl = () => Promise.resolve({
+  ok: true,
+  status: 200,
+  json: () => Promise.resolve({ ok: true, config: {} })
+})
+
+const headNode = {
+  appendChild(el) {
+    el.parentNode = headNode
+    styleTags.push(el)
+  },
+  removeChild(el) {
+    el.parentNode = null
+    const i = styleTags.indexOf(el)
+    if (i !== -1) styleTags.splice(i, 1)
+  }
 }
 
 const sandbox = {
+  Promise,
+  setTimeout,
   window: {
     __DSH_WHALE_SPLASH_BOOT__: 'index',
-    __DSH_WHALE_SPLASH_VERSION__: '1.0.0',
+    __DSH_WHALE_SPLASH_VERSION__: '1.1.0',
     __ModuleLoader__: {
       load(entry) {
         registeredId = entry.id
@@ -38,39 +75,63 @@ const sandbox = {
     }
   },
   document: {
-    head: { appendChild(el) { appendedStyles.push(el) } },
-    documentElement: { appendChild(el) { appendedStyles.push(el) } },
+    head: headNode,
+    documentElement: headNode,
     body: {},
-    querySelector: () => null,
+    querySelector: (sel) => {
+      if (sel.includes('data-plugin-css')) {
+        return styleTags.find((el) => sel.includes(el.dataset?.pluginCss)) || null
+      }
+      return null
+    },
     getElementById: () => null,
-    createElement: (tag) => ({ tagName: tag, dataset: {}, textContent: '' })
+    createElement: (tag) => ({ tagName: tag, dataset: {}, textContent: '', parentNode: null })
   },
-  fetch: () => Promise.resolve({ json: () => Promise.resolve({ ok: true, config: {} }) })
+  fetch: (...args) => fetchImpl(...args)
 }
 
 vm.createContext(sandbox)
 vm.runInContext(clientSrc, sandbox)
 
-// 1. ModuleLoader ID must match package.json name
+// 1. ModuleLoader ID matches package.json name, AND factory() is strictly side-effect-free
 assert.equal(registeredId, pkg.name)
 assert.equal(typeof exportedModule.apply, 'function')
 assert.equal(typeof exportedModule.Panel, 'function')
 assert.equal('inject' in exportedModule, false, 'client must use dynamic ctx.inject instead of static exports.inject')
-assert.equal(appendedStyles.length, 1, 'scoped settings CSS should be injected')
+assert.equal(styleTags.length, 0, 'factory(require) must NOT mutate DOM styles before apply(ctx)')
 
-// 2. Verify dynamic slots injection & settings.section registration
+// 2. Verify apply(ctx) injects styles via ctx.effect, mounts settings.section via slots.inject, and tears down cleanly
 let injectedDeps = null
 const registeredSlots = []
+const capturedDisposers = []
+let slotDisposed = false
 
 const fakeCtx = {
+  effect(fn) {
+    const d = fn()
+    if (typeof d === 'function') capturedDisposers.push(d)
+  },
   inject(deps, cb) {
     injectedDeps = deps
     cb({
-      effect(fn) { fn() },
+      effect(fn) {
+        const d = fn()
+        if (typeof d === 'function') capturedDisposers.push(d)
+      },
       slots: {
-        inject(name, cb2) { cb2() },
-        register(meta, render) {
-          registeredSlots.push({ meta, render })
+        inject(name, cb2) {
+          const innerDispose = cb2()
+          return () => {
+            slotDisposed = true
+            if (typeof innerDispose === 'function') innerDispose()
+          }
+        },
+        register(meta, Component) {
+          registeredSlots.push({ meta, Component })
+          return () => {
+            const idx = registeredSlots.findIndex((r) => r.Component === Component)
+            if (idx !== -1) registeredSlots.splice(idx, 1)
+          }
         }
       }
     })
@@ -78,14 +139,34 @@ const fakeCtx = {
 }
 
 exportedModule.apply(fakeCtx)
+assert.equal(styleTags.length, 1, 'apply(ctx) must inject scoped settings CSS')
 assert.deepEqual(Array.from(injectedDeps), ['slots'])
 assert.equal(registeredSlots.length, 1)
 assert.equal(registeredSlots[0].meta.name, 'settings.section')
 assert.equal(registeredSlots[0].meta.id, 'whale-welcome-splash')
 assert.equal(registeredSlots[0].meta.label, '蓝鲸启动动画')
 
-// 3. Panel renders cleanly without throwing
-const vnode = registeredSlots[0].render()
+// 3. Panel renders cleanly and non-OK HTTP responses (e.g. 401 text) surface HTTP status without JSON SyntaxError
+stateCursor = 0
+const vnode = fakeReact.createElement(registeredSlots[0].Component, { close: () => {} })
 assert.equal(vnode.type, exportedModule.Panel)
+const initialTree = exportedModule.Panel()
+assert.ok(initialTree && initialTree.props)
+
+fetchImpl = () => Promise.resolve({
+  ok: false,
+  status: 401,
+  json: () => Promise.reject(new SyntaxError('Unexpected token u in JSON'))
+})
+for (const eff of pendingEffects) eff()
+await new Promise((resolve) => setTimeout(resolve, 10))
+// stateSlots: [0]=draft, [1]=file, [2]=version, [3]=error, [4]=notice, [5]=busy
+assert.equal(stateSlots[3], '读取配置失败：HTTP 401')
+
+// 4. Verify ctx.effect teardown removes <style> AND calls slots disposer
+for (const dispose of capturedDisposers) dispose()
+assert.equal(styleTags.length, 0, 'effect cleanup must remove injected <style>')
+assert.equal(slotDisposed, true, 'effect cleanup must invoke slots disposer')
+assert.equal(registeredSlots.length, 0)
 
 console.log('[smoke-client] PASS')

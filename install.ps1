@@ -47,7 +47,8 @@ Write-Host "[install] Using DSH CLI: $dsh"
 Write-Host "[install] Target profile: $Profile"
 
 # Pack a clean tarball into $DSH_HOME/vendor so the file: reference stays persistent and pure-ASCII
-$dshHome = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE '.dsh' }
+$homeBase = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+$dshHome = if ($env:DSH_HOME -and $env:DSH_HOME.Trim()) { $env:DSH_HOME.Trim() } else { Join-Path $homeBase '.dsh' }
 $stageDir = Join-Path $dshHome 'vendor\dsh-whale-welcome-splash'
 if (-not (Test-Path -LiteralPath $stageDir)) {
   New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
@@ -76,10 +77,14 @@ $pnpmArgs = @('add', $tgz.FullName, '--config.strict-dep-builds=false')
 $modulesYaml = Join-Path $dshHome "profiles\$Profile\node_modules\.modules.yaml"
 if (Test-Path -LiteralPath $modulesYaml) {
   try {
-    $modObj = Get-Content -LiteralPath $modulesYaml -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($modObj.storeDir) {
-      Write-Host "[install] Detected profile pnpm storeDir: $($modObj.storeDir)"
-      $pnpmArgs += @('--store-dir', $modObj.storeDir)
+    $yamlText = Get-Content -LiteralPath $modulesYaml -Raw -Encoding UTF8
+    $match = [regex]::Match($yamlText, "(?m)^storeDir:\s*[`"']?([^`"'\r\n]+)[`"']?\s*$")
+    if ($match.Success) {
+      $detectedStore = $match.Groups[1].Value.Trim()
+      if ($detectedStore) {
+        Write-Host "[install] Detected profile pnpm storeDir: $detectedStore"
+        $pnpmArgs += @('--store-dir', $detectedStore)
+      }
     }
   } catch {}
 }
@@ -93,26 +98,39 @@ try {
   $ErrorActionPreference = $prevEap
 }
 if ($dshExit -ne 0) {
+  Write-Error "dsh plugin exited with code $dshExit. Note: dsh-whale-welcome-splash requires DSH >= 0.2.0-rc.1."
   exit $dshExit
 }
 
-# Ensure the bundle is enabled in profile package.json -> dsh.profile.bundles
+# Ensure the bundle is enabled in profile package.json -> dsh.profile.bundles using atomic Node JSON update
 $profilePkgPath = Join-Path $dshHome "profiles\$Profile\package.json"
 if (Test-Path -LiteralPath $profilePkgPath) {
   try {
-    $rawPkg = Get-Content -LiteralPath $profilePkgPath -Raw -Encoding UTF8
-    $pkgObj = $rawPkg | ConvertFrom-Json
-    if ($pkgObj.dsh -and $pkgObj.dsh.profile -and $pkgObj.dsh.profile.bundles) {
-      $bundles = @($pkgObj.dsh.profile.bundles)
-      if ($bundles -notcontains 'dsh-whale-welcome-splash') {
-        $pkgObj.dsh.profile.bundles = $bundles + @('dsh-whale-welcome-splash')
-        $jsonOut = $pkgObj | ConvertTo-Json -Depth 12
-        [System.IO.File]::WriteAllText($profilePkgPath, $jsonOut + "`n", (New-Object System.Text.UTF8Encoding($false)))
-        Write-Host '[install] Enabled dsh-whale-welcome-splash in dsh.profile.bundles'
+    $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+    if ($nodeCmd) {
+      $nodeScript = @'
+const fs = require('fs');
+const p = process.argv[1];
+const pkg = JSON.parse(fs.readFileSync(p, 'utf8'));
+if (pkg && pkg.dsh && pkg.dsh.profile && Array.isArray(pkg.dsh.profile.bundles)) {
+  if (!pkg.dsh.profile.bundles.includes('dsh-whale-welcome-splash')) {
+    pkg.dsh.profile.bundles.push('dsh-whale-welcome-splash');
+    const tmp = p + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+    fs.renameSync(tmp, p);
+    console.log('[install] Enabled dsh-whale-welcome-splash in dsh.profile.bundles');
+  }
+}
+'@
+      & $nodeCmd.Source -e $nodeScript $profilePkgPath
+      if ($LASTEXITCODE -ne 0) {
+        Write-Warning "Could not auto-enable bundle in $profilePkgPath (node exit $LASTEXITCODE)"
       }
+    } else {
+      Write-Warning "Node.js not found on PATH; skipped auto-enabling bundle in $profilePkgPath"
     }
   } catch {
-    Write-Warning "Could not auto-enable bundle in $profilePkgPath`: $($_.Exception.Message)"
+    Write-Warning "Could not auto-enable bundle in ${profilePkgPath}: $($_.Exception.Message)"
   }
 }
 

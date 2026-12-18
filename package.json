@@ -1,6 +1,7 @@
 {
   "name": "dsh-whale-welcome-splash",
-  "version": "1.0.0",
+  "version": "1.1.0",
+  "icon": "./icon.svg",
   "description": "DeepSeek 蓝鲸版 Apple 风格霓虹手写启动动画 DSH 桌面插件：支持在设置界面可视化定制欢迎文字、字体样式与字号大小，并自动适配宿主启动页面尺寸（禁止强制全屏，杜绝裁切与比例错位）。",
   "keywords": [
     "dsh",
@@ -19,12 +20,16 @@
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
     "preview",
     "test",
+    "locale",
+    "icon.svg",
     "cordis.patch.yml",
     "install.ps1",
     "uninstall.ps1",
@@ -45,14 +50,33 @@
     "url": "https://github.com/Shimoxi2008/dsh-whale-welcome-splash/issues"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20",
+    "dsh": ">=0.2.0-rc.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-host-webserver": ">=0.2.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-settings": ">=0.2.0-rc.1",
+    "react": "^18.2.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-host-webserver": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-client-ui-settings": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
   },
   "dsh": {
+    "manifestVersion": 1,
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
     "client": {
       "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
         "@deepseek-ai/dsh-client-ui-settings"
       ],
       "platform": "web"

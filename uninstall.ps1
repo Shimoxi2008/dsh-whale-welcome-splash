@@ -42,14 +42,19 @@ if ($Profile -eq 'desktop') {
 }
 
 $dsh = Resolve-DshCmd -Hint $DshCmd
-$dshHome = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE '.dsh' }
+$homeBase = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+$dshHome = if ($env:DSH_HOME -and $env:DSH_HOME.Trim()) { $env:DSH_HOME.Trim() } else { Join-Path $homeBase '.dsh' }
 $pnpmArgs = @('remove', 'dsh-whale-welcome-splash', '--config.strict-dep-builds=false')
 $modulesYaml = Join-Path $dshHome "profiles\$Profile\node_modules\.modules.yaml"
 if (Test-Path -LiteralPath $modulesYaml) {
   try {
-    $modObj = Get-Content -LiteralPath $modulesYaml -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($modObj.storeDir) {
-      $pnpmArgs += @('--store-dir', $modObj.storeDir)
+    $yamlText = Get-Content -LiteralPath $modulesYaml -Raw -Encoding UTF8
+    $match = [regex]::Match($yamlText, "(?m)^storeDir:\s*[`"']?([^`"'\r\n]+)[`"']?\s*$")
+    if ($match.Success) {
+      $detectedStore = $match.Groups[1].Value.Trim()
+      if ($detectedStore) {
+        $pnpmArgs += @('--store-dir', $detectedStore)
+      }
     }
   } catch {}
 }
