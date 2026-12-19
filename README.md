@@ -6,6 +6,26 @@ DeepSeek 蓝鲸版 Apple 风格霓虹手写启动动画，适用于 DeepSeek Har
 
 ## 功能与设计
 
+### 界面预览
+
+**实时预览与欢迎文案**：在设置页直接看到霓虹手写效果，可切换预设或输入自定义文案。
+
+![实时自适应预览与欢迎文案设置](docs/media/settings-live-preview.png)
+
+**字体、字号与播放设置**：六种字体风格、40–160px 字号、播放时机、倍速与跳过选项集中在同一面板。
+
+![字体样式、字号与播放行为设置](docs/media/settings-font-and-size.png)
+
+### 动画预演
+
+以下视频由本仓库 v1.2.0 的真实动画引擎逐帧渲染：**1280×720、60fps、约 9.7 秒、H.264 MP4（无音轨）**。示例文案为「Welcome 石墨烯」，使用 Apple 霓虹连笔样式。点击封面即可播放或下载视频。
+
+[![点击播放 DeepSeek 蓝鲸启动动画预演](docs/media/dsh-whale-splash-demo-poster.jpg)](docs/media/dsh-whale-splash-demo.mp4)
+
+▶ **[播放 / 下载动画预演视频（MP4，约 1.2 MB）](docs/media/dsh-whale-splash-demo.mp4)**
+
+### 设计要点
+
 1. **可视化设置**
    - 欢迎文字：按 Unicode 码点最多 48 个字符，支持中英文、数字与符号。
    - 字体：霓虹连笔、书法体、无衬线、衬线、等宽体、自定义本机字体。
@@ -134,6 +154,11 @@ dsh-whale-welcome-splash/
 │   ├── splash.js
 │   └── splash.css
 ├── preview/index.html
+├── docs/media/
+│   ├── settings-live-preview.png
+│   ├── settings-font-and-size.png
+│   ├── dsh-whale-splash-demo.mp4
+│   └── dsh-whale-splash-demo-poster.jpg
 ├── test/
 │   ├── smoke-host.mjs
 │   ├── smoke-client.mjs

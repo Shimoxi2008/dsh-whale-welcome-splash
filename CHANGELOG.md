@@ -40,6 +40,10 @@
 - `npm run test:browser`（需本地 `playwright-core` 与 Chrome/Edge）：通过。注入 `getContext() => null` 与首帧后 `createRadialGradient` 抛错，页面无未捕获异常，遮罩在检查点已移除、滚动锁解除、失败标记为真；自定义空字体实测为 sans-serif；2x 全高清画布不超过像素预算。
 - 432 组文本/字体/动画阶段无头挂载回归：0 异常。
 
+### 文档与媒体
+
+- README「功能与设计」新增两张 DSH 设置页实拍、动画预演视频及封面。视频以 v1.2.0 真实引擎离线逐帧渲染为 1280×720@60fps H.264 MP4，可在仓库内直接播放或下载。
+
 ## 1.1.0 — 2026-12-18
 
 - 增加 `webserver/index-inject` 非阻塞首屏注入，保留 Legacy `tapIndex` 回退。
