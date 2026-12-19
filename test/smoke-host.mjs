@@ -14,18 +14,20 @@ const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 const hostMod = await import('../lib/index.js')
 
 // 0. Manifest & DSH display assets contract
-assert.equal(pkg.version, '1.1.0')
-assert.equal(pkg.engines?.dsh, '>=0.2.0-rc.1')
+assert.equal(pkg.version, '1.2.0')
+assert.equal(pkg.engines?.dsh, '>=0.3.0-rc.3 <0.4.0')
 assert.equal(pkg.dsh?.manifestVersion, 1)
 assert.equal(pkg.exports?.['./icon'], './icon.svg')
 assert.equal(pkg.exports?.['./locale/*.json'], './locale/*.json')
 assert.equal(pkg.files?.includes('icon.svg'), true)
 assert.equal(pkg.files?.includes('locale'), true)
-assert.equal(pkg.peerDependencies?.['@deepseek-ai/dsh-host-webserver'], '>=0.2.0-rc.1')
-assert.equal(pkg.peerDependencies?.['@deepseek-ai/dsh-client-ui-settings'], '>=0.2.0-rc.1')
+assert.equal(pkg.peerDependencies?.['@deepseek-ai/dsh-host-webserver'], '>=0.3.0-rc.3 <0.4.0')
+assert.equal(pkg.peerDependencies?.['@deepseek-ai/dsh-client-ui-settings'], '>=0.3.0-rc.3 <0.4.0')
+assert.equal(pkg.peerDependencies?.['@deepseek-ai/dsh-client-ui-slots'], '>=0.3.0-rc.3 <0.4.0')
 assert.equal(pkg.peerDependencies?.react, '^18.2.0 || ^19.0.0')
 assert.equal(pkg.peerDependenciesMeta?.['@deepseek-ai/dsh-host-webserver']?.optional, true)
 assert.equal(pkg.peerDependenciesMeta?.['@deepseek-ai/dsh-client-ui-settings']?.optional, true)
+assert.equal(pkg.peerDependenciesMeta?.['@deepseek-ai/dsh-client-ui-slots']?.optional, true)
 assert.equal(pkg.peerDependenciesMeta?.react?.optional, true)
 
 const iconPath = path.join(ROOT, 'icon.svg')
@@ -164,6 +166,31 @@ function invokeRoute(routePath, method = 'GET', bodyObj = null) {
   })
 }
 
+function invokeChunks(routePath, chunks) {
+  const route = routes.get(routePath)
+  return new Promise((resolve, reject) => {
+    const req = new EventEmitter()
+    req.method = 'POST'
+    req.url = routePath
+    const res = {
+      statusCode: 200,
+      headers: {},
+      body: '',
+      writeHead(code, headers) {
+        this.statusCode = code
+        this.headers = headers || {}
+      },
+      end(chunk) {
+        if (chunk) this.body += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+        resolve(this)
+      }
+    }
+    Promise.resolve(route.handler(req, res)).catch(reject)
+    for (const chunk of chunks) req.emit('data', chunk)
+    req.emit('end')
+  })
+}
+
 // 4. Legacy connection.requestRejection check AND DSH >= 0.2.2-rc.2 pass-through check
 rejectCode = 401
 const blocked = await invokeRoute('/dsh-whale-splash/config', 'GET')
@@ -180,7 +207,7 @@ const resGet = await invokeRoute('/dsh-whale-splash/config', 'GET')
 assert.equal(resGet.statusCode, 200)
 const getData = JSON.parse(resGet.body)
 assert.equal(getData.ok, true)
-assert.equal(getData.version, '1.1.0')
+assert.equal(getData.version, '1.2.0')
 assert.equal(getData.config.text, 'Welcome DeepSeek')
 assert.equal(getData.config.font, 'cursive-vector')
 assert.equal(getData.config.fontSize, 96)
@@ -244,7 +271,7 @@ const scriptSandbox = {
 vm.createContext(scriptSandbox)
 new vm.Script(inlineScriptMatch[1]).runInContext(scriptSandbox)
 assert.equal(scriptSandbox.window.__DSH_WHALE_SPLASH__?.text, nastyText)
-assert.equal(scriptSandbox.window.__DSH_WHALE_SPLASH_VERSION__, '1.1.0')
+assert.equal(scriptSandbox.window.__DSH_WHALE_SPLASH_VERSION__, '1.2.0')
 
 // 8. Test webserver/index-inject (DSH Desktop 0.3.0-rc.4+)
 const injectTable = []
@@ -258,7 +285,7 @@ const injectHtml = injectTable.find(r => r.kind === 'html' && r.placement === 'b
 const injectScript = injectTable.find(r => r.kind === 'script' && r.placement === 'body')
 assert.ok(injectStyle && injectBoot && injectVer && injectCfg && injectHtml && injectScript)
 assert.equal(injectBoot.value, 'index')
-assert.equal(injectVer.value, '1.1.0')
+assert.equal(injectVer.value, '1.2.0')
 assert.equal(injectCfg.value.text, nastyText)
 assert.equal(injectHtml.html.includes('data-window-drag-exclude="true"'), true)
 
@@ -284,6 +311,36 @@ const injectSandbox = {
 vm.createContext(injectSandbox)
 new vm.Script(injectScript.text).runInContext(injectSandbox)
 
+// Daily deduplication uses the local calendar date, not the UTC date.
+assert.equal(injectScript.text.includes('getFullYear()'), true, 'daily key must use local date fields')
+assert.equal(injectScript.text.includes('toISOString()'), false, 'UTC ISO date must not drive local daily mode')
+const FakeLocalDate = class extends Date {
+  constructor(...args) {
+    if (args.length === 0) super(2026, 11, 19, 0, 30, 0)
+    else super(...args)
+  }
+}
+const dailySandbox = {
+  Date: FakeLocalDate,
+  window: {
+    __DSH_WHALE_SPLASH_BOOT__: 'index',
+    __DSH_WHALE_SPLASH_VERSION__: '1.2.0',
+    __DSH_WHALE_SPLASH__: { ...injectCfg.value, enabled: true, mode: 'daily' }
+  },
+  document: {
+    getElementById: () => null,
+    querySelector: () => null,
+    documentElement: { classList: { add() {}, remove() {} } },
+    body: { style: {} }
+  },
+  sessionStorage: { getItem: () => null },
+  localStorage: { getItem: (key) => key === 'dsh-whale-welcome-splash:day' ? '2026-12-19' : null },
+  setTimeout: () => {}
+}
+vm.createContext(dailySandbox)
+new vm.Script(injectScript.text).runInContext(dailySandbox)
+assert.equal(dailySandbox.window.__DSH_WHALE_SPLASH_SKIP__, true, 'daily mode should skip after local midnight, before 08:00 China time')
+
 // Idempotency: second call to webserver/index-inject skips; tapIndex on pre-injected HTML skips
 const lenBefore = injectTable.length
 indexInjectListeners[0](injectTable)
@@ -292,6 +349,17 @@ assert.equal(
   indexTap('<html><head><script>globalThis["__DSH_WHALE_SPLASH_BOOT__"] = "index"</script></head><body></body></html>'),
   '<html><head><script>globalThis["__DSH_WHALE_SPLASH_BOOT__"] = "index"</script></head><body></body></html>'
 )
+
+// Unicode truncation counts code points, and an oversized POST gets a clean 413 without rewriting settings.
+const emojiText = '😀'.repeat(50)
+const resEmoji = await invokeRoute('/dsh-whale-splash/config', 'POST', { patch: { text: emojiText } })
+assert.equal(resEmoji.statusCode, 200)
+assert.equal(JSON.parse(resEmoji.body).config.text, '😀'.repeat(48))
+const beforeOversized = fs.readFileSync(path.join(tmpHome, 'dsh-whale-welcome-splash.json'), 'utf8')
+const resOversized = await invokeChunks('/dsh-whale-splash/config', [Buffer.alloc(70 * 1024, 0x61)])
+assert.equal(resOversized.statusCode, 413)
+assert.equal(JSON.parse(resOversized.body).error, 'request body too large')
+assert.equal(fs.readFileSync(path.join(tmpHome, 'dsh-whale-welcome-splash.json'), 'utf8'), beforeOversized)
 
 // 9. Reset action restores defaults
 const resReset = await invokeRoute('/dsh-whale-splash/config', 'POST', { action: 'reset' })

@@ -1,4 +1,4 @@
-﻿param(
+param(
   [ValidateSet('desktop', 'web')]
   [string]$Profile = 'desktop',
   [string]$DshCmd = ''
@@ -192,7 +192,7 @@ try {
   $ErrorActionPreference = $prevEap
 }
 if ($dshExit -ne 0) {
-  Write-Error "dsh plugin exited with code $dshExit. Note: dsh-whale-welcome-splash requires DSH >= 0.2.0-rc.1."
+  Write-Error "dsh plugin exited with code $dshExit. Note: dsh-whale-welcome-splash 1.2.x requires DSH >= 0.3.0-rc.3 (< 0.4.0)."
   exit $dshExit
 }
 

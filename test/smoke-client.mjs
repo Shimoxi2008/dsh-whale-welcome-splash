@@ -63,7 +63,7 @@ const sandbox = {
   setTimeout,
   window: {
     __DSH_WHALE_SPLASH_BOOT__: 'index',
-    __DSH_WHALE_SPLASH_VERSION__: '1.1.0',
+    __DSH_WHALE_SPLASH_VERSION__: '1.2.0',
     __ModuleLoader__: {
       load(entry) {
         registeredId = entry.id
@@ -168,5 +168,47 @@ for (const dispose of capturedDisposers) dispose()
 assert.equal(styleTags.length, 0, 'effect cleanup must remove injected <style>')
 assert.equal(slotDisposed, true, 'effect cleanup must invoke slots disposer')
 assert.equal(registeredSlots.length, 0)
+
+// 5. Self-boot must fail closed: a config fetch failure skips the decorative animation instead of enabling defaults.
+let failureExports = null
+let replayCalls = 0
+const failureTags = []
+const storageWrites = []
+const failHead = { appendChild(el) { el.parentNode = failHead; failureTags.push(el) }, removeChild() {} }
+const failureSandbox = {
+  Promise,
+  setTimeout,
+  window: {
+    matchMedia: () => ({ matches: false }),
+    __ModuleLoader__: {
+      load(entry) {
+        failureExports = entry.factory((mod) => {
+          if (mod === 'react') return fakeReact
+          throw new Error('unexpected require: ' + mod)
+        })
+      }
+    },
+  },
+  document: {
+    head: failHead,
+    documentElement: failHead,
+    body: {},
+    querySelector: () => null,
+    getElementById: () => null,
+    createElement: (tag) => ({ tagName: tag, dataset: {}, textContent: '', parentNode: null }),
+  },
+  fetch: () => Promise.resolve({ ok: false, status: 503, json: () => Promise.reject(new Error('should not parse an error response')) }),
+}
+failureSandbox.window.sessionStorage = { getItem: () => null, setItem: (...a) => storageWrites.push(a) }
+failureSandbox.window.localStorage = { getItem: () => null, setItem: (...a) => storageWrites.push(a) }
+failureSandbox.window.__DSH_WHALE_SPLASH_API__ = { replay() { replayCalls++ } }
+vm.createContext(failureSandbox)
+vm.runInContext(clientSrc, failureSandbox)
+failureExports.apply({ effect(fn) { fn() }, inject() {} })
+await new Promise((resolve) => setTimeout(resolve, 650))
+assert.equal(replayCalls, 0, 'config failure must not play the default enabled animation')
+assert.equal(failureSandbox.window.__DSH_WHALE_SPLASH__, undefined, 'config failure must not install default-enabled state')
+assert.equal(failureSandbox.window.__DSH_WHALE_SPLASH_BOOT__, undefined, 'failed self-boot must release its retry guard')
+assert.equal(storageWrites.length, 0, 'failed self-boot must not mark the session as played')
 
 console.log('[smoke-client] PASS')
